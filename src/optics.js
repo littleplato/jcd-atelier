@@ -31,6 +31,7 @@ uniform vec3 transmittance;
 uniform float eta, spread, gain, brilliance;
 uniform vec2 rotation;
 uniform bool supersample;
+uniform bool preview;
 uniform sampler2D studioMap;
 varying vec3 surface;
 varying vec3 eye;
@@ -127,6 +128,11 @@ void main(){
   result/=float(count);
   result=mix(transmittance*.27,result*gain,min(1.,brilliance));
   result*=1.+2.*max(0.,brilliance-1.);
+  // Store bounded radiance in the preview's portable RGBA8 buffer.
+  if(preview){
+    gl_FragColor=vec4(result/(1.+result),1.);
+    return;
+  }
   gl_FragColor=vec4(result,1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -138,7 +144,7 @@ export function opticsStudio(studioMap) {
   const lighting={
     studioMap:{value:studioMap},
     rotation:{value:new T.Vector2(Math.cos(.5),Math.sin(.5))},
-    brilliance:{value:1},supersample:{value:false}
+    brilliance:{value:1},supersample:{value:false},preview:{value:false}
   }
   const fitted=new Map()
   function get(s,ior){
@@ -171,6 +177,7 @@ export function opticsStudio(studioMap) {
     get,
     rotate(angle){lighting.rotation.value.set(Math.cos(angle),Math.sin(angle))},
     supersample(value){lighting.supersample.value=value},
+    preview(value){lighting.preview.value=value},
     strength(value){lighting.brilliance.value=value},
     clear(){for(const mat of fitted.values())mat?.dispose();fitted.clear()}
   }

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {opticsStudio} from './optics.js'
+import {gemPreview} from './gem-preview.js'
 import {isStone} from './targets.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 
@@ -79,6 +80,7 @@ export function studio(host,onChange) {
   const tent=environment(renderer)
   scene.environment=tent.metal
   const gemstones=opticsStudio(tent.gem)
+  const preview=gemPreview(renderer,scene,camera,gemstones)
   scene.environmentRotation.y=.5
   const materials=new Map()
   function material(name,label=''){
@@ -103,7 +105,7 @@ export function studio(host,onChange) {
   }
   // Palette previews are separate UI objects and are never in the design scene.
   const swatches={}
-  renderer.setSize(256,256,false)
+  renderer.setSize(144,144,false)
   const previewCamera=new T.OrthographicCamera(-1.04,1.04,1.04,-1.04,.01,10)
   previewCamera.position.z=4
   const ball=new T.SphereGeometry(1,64,48), gem=new T.CircleGeometry(1,16,.18)
@@ -120,7 +122,7 @@ export function studio(host,onChange) {
   scene.add(model)
   camera.position.set(.49,.39,.78).normalize()
   const controls=new OrbitControls(camera,canvas)
-  controls.enableDamping=true;controls.dampingFactor=.16
+  controls.enableDamping=true;controls.dampingFactor=.28
   controls.zoomToCursor=true
   controls.screenSpacePanning=true
   const wire=new T.MeshBasicMaterial({wireframe:true,color:0xdfc79c,transparent:true,opacity:.48})
@@ -140,21 +142,38 @@ export function studio(host,onChange) {
     refresh()
   }
   const raycaster=new T.Raycaster()
-  let frame=0, home=1, list=[], fitted=false, refineTimer
+  let frame=0, home=1, list=[], fitted=false, refineTimer, detail='auto', lastTime=0
+  function displayRatio(fast){
+    const ratio=Math.min(window.devicePixelRatio,fast?1:2)
+    if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio)
+  }
   function refine(){
     gemstones.supersample(true)
     try {renderer.render(scene,camera)}
     finally {gemstones.supersample(false)}
   }
-  function render(){
+  function settle(){
+    displayRatio(false)
+    if(detail==='high')refine()
+    else renderer.render(scene,camera)
+  }
+  function render(time){
     frame=0
-    controls.update()
-    renderer.render(scene,camera)
+    // Let slow frames consume more of the remaining pan/orbit motion.
+    const elapsed=lastTime?Math.min(150,time-lastTime):1000/60
+    controls.dampingFactor=1-Math.pow(.72,elapsed*.06)
+    controls.update(elapsed*.001)
+    const stones=list.filter(m=>m.visible && m.material.isShaderMaterial)
+    const fast=stones.length>0 && detail!=='high'
+    displayRatio(fast)
+    if(fast)preview(stones)
+    else renderer.render(scene,camera)
     onChange(camera, Math.round(100*home/camera.position.distanceTo(controls.target)))
     if(controls.autoRotate) refresh()
-    // Keep orbit and zoom responsive, then resolve fine facet edges at rest.
-    if(!frame && list.some(m=>m.visible && m.material.isShaderMaterial))
-      refineTimer=setTimeout(refine,160)
+    lastTime=frame?time:0
+    // Let sustained input, damping and auto-rotate finish before refining.
+    if(!frame && stones.length && detail!=='low')
+      refineTimer=setTimeout(settle,320)
   }
   function refresh(){
     clearTimeout(refineTimer)
@@ -300,6 +319,7 @@ export function studio(host,onChange) {
     return new Promise(resolve=>out.toBlob(resolve))
   }
   return {swatches,highlight,load,fit,update,pick,setTool,zoom,glb,png,canvas,
+    setGemDetail(value){detail=value;refresh()},
     lights:(angle,exposure,brilliance)=>{
       scene.environmentRotation.y=angle*Math.PI/180
       gemstones.rotate(scene.environmentRotation.y)

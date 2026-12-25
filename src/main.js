@@ -47,6 +47,7 @@ $('#help').onclick=()=>modal('Using Mille Atelier',[
   'Open or drop a .jcd file to replace the current scene. Processing stays in this browser. Export changes before switching files.',
   'Click a surface to select it. Hover over a row to locate it in the model. Shift-click to combine selections. Double-click a component to frame it. On touch screens use two fingers to zoom and pan.',
   'Auto sends gemstone swatches to visible stones and metal swatches to the body. Selecting a part or choosing a target overrides Auto. Choose Auto again to resume it. Swatches preview on their own before opening a file.',
+  'Under Studio lighting, Gem detail controls preview speed. Auto sharpens after movement. Low stays fast when zoomed in. High uses full resolution and may slow down navigation. PNG exports always use High.',
   'Use the design menu to see separated pieces or all source grids. The import report explains what was recovered.'
 ], [['Orbit','Drag'],['Pan','Right drag or Shift + drag'],['Zoom','Scroll or pinch'],['Select / Orbit / Pan / Zoom','V / O / H / Z'],['Fit / Reset camera','F / R'],['Wireframe / Grid','W / G'],['Auto rotate','Space'],['Inspector','I'],['Undo / Redo','⌘ Z / ⌘ Shift Z']])
 let app
@@ -390,6 +391,17 @@ app.canvas.ondblclick=e=>{
   if(!doc)return
   const id=app.pick(e)
   if(id!==undefined)app.fit(null,new Set([id]))
+}
+const detail=$('#gemDetail')
+const detailKey='atelier.gemDetail'
+try {
+  const saved=localStorage.getItem(detailKey)
+  if(['auto','low','high'].includes(saved))detail.value=saved
+} catch { /* Storage is optional in private windows. */ }
+app.setGemDetail(detail.value)
+detail.onchange=()=>{
+  app.setGemDetail(detail.value)
+  try {localStorage.setItem(detailKey,detail.value)} catch { /* Session only. */ }
 }
 let standardShading=false
 function lights() {
