@@ -59,5 +59,5 @@ export function tessellate({points,u,v,cu,cv},quality=1) {
   if (volume<0) for(let i=0;i<count;i+=3) {
     const a=indices[i+1]; indices[i+1]=indices[i+2]; indices[i+2]=a
   }
-  return {position:new Float32Array(xyz), index:indices.slice(0,count)}
+  return {nu,nv,position:new Float32Array(xyz), index:indices.slice(0,count)}
 }

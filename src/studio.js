@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {opticsStudio} from './optics.js'
+import {isStone} from './targets.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 
 export const finishes = {
@@ -43,11 +45,30 @@ function environment(renderer) {
   }
   const hdr=new T.DataTexture(data,w,h,T.RGBAFormat,T.HalfFloatType)
   hdr.mapping=T.EquirectangularReflectionMapping
+  hdr.wrapS=T.RepeatWrapping
+  hdr.minFilter=hdr.magFilter=T.LinearFilter
   hdr.needsUpdate=true
   const pmrem=new T.PMREMGenerator(renderer)
   const target=pmrem.fromEquirectangular(hdr)
-  hdr.dispose();pmrem.dispose()
-  return target.texture
+  pmrem.dispose()
+  // Dedicated gemstone cards give the refracted rays brighter pin lights
+  // and dark flags, without brightening the metal or the background.
+  for(let j=0;j<h;j++) for(let i=0;i<w;i++){
+    const a=2*Math.PI*(i/w-.5), b=Math.PI*(j/h-.5)
+    const x=Math.cos(a)*Math.cos(b), y=Math.sin(b), z=Math.sin(a)*Math.cos(b)
+    const off=4*(j*w+i)
+    let e=T.DataUtils.fromHalfFloat(data[off])*.82+.16+.11*x+.08*y
+    if(Math.abs(y+.19*x-.03*z)<.11 || Math.abs(z-.38*y)<.10)e=.012
+    if(z>.52 && y>.15 && x<-.11 && x>-.52)e=.05
+    if(y<-.56 && Math.abs(z-.55*x)<.37)e=2.6
+    if(x<-.58 && Math.abs(y+.12-z*.17)<.065)e=9
+    if(z>.6 && Math.abs(x-.29-y*.23)<.048)e=13
+    if(z<-.34 && Math.abs(y+.36+.25*x)<.045)e=11
+    if(y>.44 && Math.abs(z-.49+.42*x)<.034)e=14
+    for(let k=0;k<3;k++)data[off+k]=T.DataUtils.toHalfFloat(e*(1+.09*(k-1)*x))
+  }
+  hdr.needsUpdate=true
+  return {metal:target.texture,gem:hdr}
 }
 export function studio(host,onChange) {
   const renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'})
@@ -55,7 +76,9 @@ export function studio(host,onChange) {
   renderer.toneMapping=T.ACESFilmicToneMapping
   renderer.toneMappingExposure=1.04
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(32,1,.01,10000)
-  scene.environment=environment(renderer)
+  const tent=environment(renderer)
+  scene.environment=tent.metal
+  const gemstones=opticsStudio(tent.gem)
   scene.environmentRotation.y=.5
   const materials=new Map()
   function material(name,label=''){
@@ -83,16 +106,15 @@ export function studio(host,onChange) {
   renderer.setSize(256,256,false)
   const previewCamera=new T.OrthographicCamera(-1.04,1.04,1.04,-1.04,.01,10)
   previewCamera.position.z=4
-  const ball=new T.SphereGeometry(1,64,48), gem=new T.IcosahedronGeometry(1,1)
+  const ball=new T.SphereGeometry(1,64,48), gem=new T.CircleGeometry(1,16,.18)
   for(const [name,params] of Object.entries(finishes)){
-    const mat=material(name).clone()
-    if(params[3]){mat.flatShading=true;mat.transmission=0;mat.metalness=.45;mat.roughness=.15}
+    const mat=params[3]?gemstones.get({id:-1,finish:name},params[3]):material(name).clone()
     const mesh=new T.Mesh(params[3]?gem:ball,mat)
-    mesh.rotation.set(.2,.6,.35)
+    if(!params[3])mesh.rotation.set(.2,.6,.35)
     scene.add(mesh); renderer.render(scene,previewCamera);swatches[name]=canvas.toDataURL()
-    scene.remove(mesh); mat.dispose()
+    scene.remove(mesh); if(!params[3])mat.dispose()
   }
-  ball.dispose();gem.dispose()
+  gemstones.clear();ball.dispose();gem.dispose()
   host.prepend(canvas)
   const model=new T.Group()
   scene.add(model)
@@ -118,15 +140,26 @@ export function studio(host,onChange) {
     refresh()
   }
   const raycaster=new T.Raycaster()
-  let frame=0, home=1, list=[], fitted=false
+  let frame=0, home=1, list=[], fitted=false, refineTimer
+  function refine(){
+    gemstones.supersample(true)
+    try {renderer.render(scene,camera)}
+    finally {gemstones.supersample(false)}
+  }
   function render(){
     frame=0
     controls.update()
     renderer.render(scene,camera)
     onChange(camera, Math.round(100*home/camera.position.distanceTo(controls.target)))
     if(controls.autoRotate) refresh()
+    // Keep orbit and zoom responsive, then resolve fine facet edges at rest.
+    if(!frame && list.some(m=>m.visible && m.material.isShaderMaterial))
+      refineTimer=setTimeout(refine,160)
   }
-  function refresh(){ if(!frame) frame=requestAnimationFrame(render) }
+  function refresh(){
+    clearTimeout(refineTimer)
+    if(!frame) frame=requestAnimationFrame(render)
+  }
   controls.addEventListener('change',refresh)
   controls.addEventListener('start',()=>{fitted=false})
   const resize=()=>{
@@ -143,6 +176,7 @@ export function studio(host,onChange) {
   function load(doc) {
     highlight()
     for(const obj of list) obj.geometry.dispose()
+    gemstones.clear()
     model.clear()
     list=doc.surfaces.map(s=>{
       const g=new T.BufferGeometry()
@@ -151,7 +185,7 @@ export function studio(host,onChange) {
       g.computeVertexNormals(); g.computeBoundingBox()
       const m=new T.Mesh(g,material(s.finish,s.source))
       m.name=s.role||s.source+' · '+(s.id+1)
-      m.userData={id:s.id,sourceOffset:s.offset,sourceMaterial:s.source,layer:s.layer,flags:s.flags,groupOffsets:s.parents,grid:[s.u,s.v],closure:[s.cu,s.cv]}
+      m.userData={id:s.id,stone:isStone(s),sourceOffset:s.offset,sourceMaterial:s.source,layer:s.layer,flags:s.flags,groupOffsets:s.parents,grid:[s.u,s.v],closure:[s.cu,s.cv]}
       m.visible=false
       model.add(m)
       return m
@@ -186,6 +220,8 @@ export function studio(host,onChange) {
     for(const obj of list) if(obj.visible && (!ids||ids.has(obj.userData.id))) box.union(obj.geometry.boundingBox)
     if(box.isEmpty())return
     const dir=view?new T.Vector3(...directions[view]):camera.position.clone().sub(controls.target)
+    // Raise the initial view enough to see the stone over the setting.
+    if(view==='Perspective'&&list.some(obj=>obj.visible&&obj.userData.stone))dir.y=1.35
     // Find the closest camera distance that leaves a margin in both
     // dimensions, including the depth of points near the camera.
     dir.normalize()
@@ -216,7 +252,8 @@ export function studio(host,onChange) {
     for(const s of surfaces){
       const obj=list[s.id]
       obj.visible=s.visible
-      obj.material=mode==='wire'?wire:material(s.finish,s.source)
+      const gem=mode!=='wire' && s.visible && isStone(s) && gemstones.get(s,finishes[s.finish]?.[3])
+      obj.material=mode==='wire'?wire:gem||material(s.finish,s.source)
     }
     refresh()
   }
@@ -258,11 +295,17 @@ export function studio(host,onChange) {
     if(!transparent) {ctx.fillStyle=bg;ctx.fillRect(0,0,out.width,out.height)}
     try {
       renderer.setPixelRatio(1);renderer.setSize(out.width,out.height,false)
-      renderer.render(scene,camera);ctx.drawImage(canvas,0,0)
+      refine();ctx.drawImage(canvas,0,0)
     } finally {resize()}
     return new Promise(resolve=>out.toBlob(resolve))
   }
   return {swatches,highlight,load,fit,update,pick,setTool,zoom,glb,png,canvas,
-    lights:(angle,exposure)=>{scene.environmentRotation.y=angle*Math.PI/180;renderer.toneMappingExposure=exposure;refresh()},
+    lights:(angle,exposure,brilliance)=>{
+      scene.environmentRotation.y=angle*Math.PI/180
+      gemstones.rotate(scene.environmentRotation.y)
+      gemstones.strength(brilliance)
+      renderer.toneMappingExposure=exposure
+      refresh()
+    },
     spin:value=>{controls.autoRotate=value;refresh()}}
 }

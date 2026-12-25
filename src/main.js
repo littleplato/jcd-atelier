@@ -72,6 +72,7 @@ function report(){
     'Finishes are inferred from source labels. CAD colours are approximate. Group and layer fields are experimental. Grids use recorded coordinates without applying nested transforms.',
     'Designs are split at gaps along X. Initial views hide likely cutters, repeated control grids and auxiliary geometry. Choose All source grids to inspect every recovered surface, including overlapping copies.'
   ]
+  lines.push('Brilliance simulates internal facets on compatible stone grids. Set it to zero for standard shading. PNG captures this effect. GLB keeps the source mesh with a standard physical material.')
   if(ignored[99]) lines.push('Type 99 references, including Diamond labels, are not reconstructed. Repeated layer −1 groups stay at their stored coordinates in All source grids. These may overlap. Dense files use adaptive tessellation.')
   if(ignored[5]) lines.push('Type 5 contours, including possible lettering, are omitted.')
   if(ignored[2]) lines.push('Standalone type 2 curves are omitted.')
@@ -390,14 +391,19 @@ app.canvas.ondblclick=e=>{
   const id=app.pick(e)
   if(id!==undefined)app.fit(null,new Set([id]))
 }
+let standardShading=false
 function lights() {
   const x=Number($('#exposure').value)/100,r=Number($('#rotation').value)
   $('#exposure').nextElementSibling.value=x.toFixed(2)
   $('#rotation').nextElementSibling.value=r+'°'
-  app.lights(r,x)
+  const brilliance=Number($('#brilliance').value)
+  $('#brilliance').nextElementSibling.value=brilliance+'%'
+  app.lights(r,x,brilliance/100)
+  if(doc && standardShading!==(brilliance===0))app.update(items,mode)
+  standardShading=brilliance===0
 }
-$('#exposure').oninput=$('#rotation').oninput=lights
-$('#lightReset').onclick=()=>{$('#exposure').value=104;$('#rotation').value=29;lights()}
+$('#brilliance').oninput=$('#exposure').oninput=$('#rotation').oninput=lights
+$('#lightReset').onclick=()=>{$('#brilliance').value=100;$('#exposure').value=104;$('#rotation').value=29;lights()}
 $('#export').onclick=()=>$('#exportMenu').hidden=!$('#exportMenu').hidden
 document.addEventListener('click',e=>{if(!e.target.closest('#export')) $('#exportMenu').hidden=true})
 for(const id of ['glb','png','clearPng']) $('#'+id).onclick=async()=>{

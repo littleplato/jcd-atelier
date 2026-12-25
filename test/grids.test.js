@@ -4,6 +4,8 @@ import {readFileSync,readdirSync,existsSync} from 'node:fs'
 import {decode} from '../src/decode.js'
 import {convert} from '../src/convert.js'
 import {basis} from '../src/spline.js'
+import {fitFacets} from '../src/facets.js'
+import {isStone} from '../src/targets.js'
 
 const folder = process.env.JCD_DIR || 'fixtures'
 const files = existsSync(folder) ? readdirSync(folder) : []
@@ -57,6 +59,9 @@ for(const [prefix,n,controls,tris,count] of [
     else {
       assert.deepEqual(doc.ignored,{'5':35,'99':484})
       assert.equal(doc.surfaces.filter(s=>s.auxiliary).length,1936)
+      const stones=doc.surfaces.filter(isStone)
+      assert.equal(stones.length,6)
+      for(const s of stones)assert.equal(fitFacets(s)?.planes.length,73)
     }
   })
 }
