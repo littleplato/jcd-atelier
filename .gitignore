@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.jcd
+*.glb
+.DS_Store
+.cloudflare/
+.wrangler/
+.env*
+.dev.vars*
+*.JCD
+*.GLB
+*.png
+fixtures/

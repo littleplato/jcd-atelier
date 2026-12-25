@@ -1,0 +1,23 @@
+{
+  "name": "jcd-atelier",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "test": "node --test test/*.test.js",
+    "test:browser": "node test/browser.js",
+    "test:materials": "FULL=1 node test/materials.js",
+    "ci": "npm test && npm run build && node scripts/release.js",
+    "deploy": "cf deploy dist"
+  },
+  "dependencies": {
+    "lucide": "^1.96.0",
+    "three": "0.186.1"
+  },
+  "devDependencies": {
+    "cf": "1.4.0",
+    "playwright": "1.58.2",
+    "vite": "7.3.6"
+  }
+}
