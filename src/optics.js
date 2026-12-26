@@ -20,7 +20,7 @@ varying vec3 eye;
 varying vec3 outward;
 void main(){
   surface=(position-origin)/depth;
-  eye=(cameraPosition-origin)/depth;
+  eye=isOrthographic?surface+1000.*vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z):(cameraPosition-origin)/depth;
   outward=normal;
   gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
 }`

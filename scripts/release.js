@@ -3,7 +3,8 @@ import {readdirSync,writeFileSync} from 'node:fs'
 
 // Only the expected application assets may leave this checkout.
 for (const path of readdirSync('dist',{recursive:true})) {
-  if (!['assets','index.html','mark.svg','_headers'].includes(path) &&
+  if (!['assets','index.html','mark.svg','_headers','manifold-license.txt'].includes(path) &&
+      !/^assets\/manifold-[\w-]+\.wasm$/.test(path) &&
       !/^assets\/[\w-]+\.(js|css)$/.test(path)) {
     throw Error('Unexpected public asset: '+path)
   }

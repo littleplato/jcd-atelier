@@ -6,6 +6,7 @@ import {convert} from '../src/convert.js'
 import {basis} from '../src/spline.js'
 import {fitFacets} from '../src/facets.js'
 import {isStone} from '../src/targets.js'
+import {Box3,Vector3,Mesh,MeshBasicMaterial,DoubleSide,BufferGeometry,BufferAttribute,Raycaster} from 'three'
 
 const folder = process.env.JCD_DIR || 'fixtures'
 const files = existsSync(folder) ? readdirSync(folder) : []
@@ -62,6 +63,35 @@ for(const [prefix,n,controls,tris,count] of [
       const stones=doc.surfaces.filter(isStone)
       assert.equal(stones.length,6)
       for(const s of stones)assert.equal(fitFacets(s)?.planes.length,73)
+      assert.deepEqual(doc.failed,[])
+      assert.equal(doc.solids.length,30)
+      for(const s of doc.solids){
+        assert.ok(s.inputs.every(i=>doc.surfaces[i].consumed))
+        assert.ok(s.position.every(Number.isFinite)&&s.normal.every(Number.isFinite))
+        assert.ok(s.index.every(i=>i<s.position.length/3))
+      }
+      const bezels=doc.solids.filter(s=>s.role==='Bezel').sort((a,b)=>a.layout-b.layout)
+      assert.equal(bezels.length,6)
+      for(const [i,s] of bezels.entries()){
+        const bounds=new Box3().setFromArray(s.position),size=bounds.getSize(new Vector3())
+        const stone=new Box3().setFromArray(stones.find(x=>x.layout===i).position)
+        assert.ok(size.x>stone.max.x-stone.min.x && size.z>stone.max.z-stone.min.z)
+        const raw=s.inputs.map(id=>doc.surfaces[id]).find(x=>x.cu&&x.cv)
+        const original=new Box3().setFromArray(raw.position)
+        assert.ok(original.getSize(new Vector3()).distanceTo(size)<.01)
+      }
+      // Check through an opening and through a post in the same gallery.
+      const bezel=bezels[0],geometry=new BufferGeometry()
+      geometry.setAttribute('position',new BufferAttribute(bezel.position,3))
+      geometry.setIndex(new BufferAttribute(bezel.index,1))
+      const mesh=new Mesh(geometry,new MeshBasicMaterial({side:DoubleSide}))
+      const ray=x=>new Raycaster(new Vector3(x,12.5,20),new Vector3(0,0,-1)).intersectObject(mesh).length
+      assert.equal(ray(1.5),0)
+      assert.ok(ray(0)>0)
+      if(prefix==='ring'){
+        const [width,thickness]=doc.surfaces.find(s=>s.section).section
+        assert.ok(Math.abs(width-1.8)<.02&&Math.abs(thickness-1.5)<.01)
+      }
     }
   })
 }

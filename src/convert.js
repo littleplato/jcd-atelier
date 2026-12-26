@@ -1,5 +1,7 @@
 import {decode, layouts} from './decode.js'
 import {tessellate} from './spline.js'
+import {evaluateGroups} from './solid.js'
+import {describeCollection} from './collection.js'
 
 // This one verified reference has an explicit initial visibility and finish
 // recipe. It does not supply geometry or change how the decoder reads grids.
@@ -7,7 +9,8 @@ const reference='834d0348a709ee9d4c8f35005bac492725c966a6176c11df618dabd22842212
 export async function convert(buffer) {
   const doc = decode(buffer)
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',buffer))
-  doc.onyx = Array.from(hash,x=>x.toString(16).padStart(2,'0')).join('') === reference
+  const digest=Array.from(hash,x=>x.toString(16).padStart(2,'0')).join('')
+  doc.onyx = digest === reference
   doc.ranges = layouts(doc.surfaces)
   let budget=0, secondary=0
   for(const s of doc.surfaces) {
@@ -44,5 +47,7 @@ export async function convert(buffer) {
   for(const s of doc.surfaces) delete s.points
   doc.triangles=triangles
   if(!triangles) throw Error('All recovered grids are degenerate. No triangles to display.')
+  Object.assign(doc,await evaluateGroups(doc))
+  describeCollection(doc,digest)
   return doc
 }

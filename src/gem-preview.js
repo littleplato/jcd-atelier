@@ -2,7 +2,7 @@ import * as T from 'three'
 
 // Shade reflections at reduced resolution, then sample that image on the
 // original meshes. The silhouette, depth test, picking and metals stay sharp.
-export function gemPreview(renderer,scene,camera,gemstones) {
+export function gemPreview(renderer,scene,gemstones) {
   const target=new T.WebGLRenderTarget(1,1)
   const size=new T.Vector2()
   const resolve=new T.ShaderMaterial({
@@ -24,7 +24,7 @@ export function gemPreview(renderer,scene,camera,gemstones) {
         #include <colorspace_fragment>
       }`
   })
-  return function draw(stones){
+  return function draw(stones,camera){
     renderer.getDrawingBufferSize(size)
     const scale=Math.min(1,320/Math.max(size.x,size.y))
     target.setSize(Math.max(1,Math.round(size.x*scale)),Math.max(1,Math.round(size.y*scale)))

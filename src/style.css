@@ -37,7 +37,9 @@ hr{border:none;border-top:1px solid var(--line);width:29px;margin:6px 0}
 main{grid-area:stage;position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 50% 44%, #373b42,#26292f 66%,#212329)}
 main.grid:before{content:"";position:absolute;inset:0;background-image:radial-gradient(#ffffff21 .8px,transparent 1px);background-size:22px 22px;background-position:center;mask-image:radial-gradient(ellipse,#0006,#000)}
 #view,#view canvas{position:absolute;inset:0;width:100%;height:100%;outline:0}
-.views{position:absolute;top:16px;left:15px;flex-wrap:wrap;gap:6px}
+.views{position:absolute;top:16px;left:15px;max-width:calc(100% - 112px);flex-wrap:wrap;gap:6px}
+#size{font-size:13px;height:32px;padding:0 10px 0 30px}
+#size svg{left:9px;color:var(--gold)}
 .picker{position:relative;background:#202227ab;border:1px solid #ffffff15;border-radius:6px}
 .picker select{appearance:none;outline-offset:2px;padding:7px 29px 7px 10px;font-size:13px;color:#e0e1e4}
 option{background:#24252a}
@@ -129,7 +131,13 @@ header{gap:2px;padding:0 7px}.brand img{width:26px}.brand span,header .open span
 aside{position:absolute;right:0;width:min(292px,86vw);top:52px;bottom:31px;z-index:3;box-shadow:-10px 0 25px #0004}
 #export{margin-left:0;padding:0 7px;gap:5px;font-size:12px}#filename{font-size:12px;padding:0 2px}
 #stats{font-size:0}footer{gap:5px;padding:0 5px}#report{margin-left:0}#welcome p{font-size:13px}
-.views{flex-direction:column;align-items:flex-start;left:7px;top:8px}#mode button{padding:0 9px}
+.views{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.14fr);width:min(266px,100% - 78px);max-width:none;left:7px;top:8px}
+.views .picker{min-width:0}
+.views select{width:100%;font-size:12px;padding:7px 21px 7px 7px;text-overflow:ellipsis}
+.views .picker svg{right:4px}
+#size{font-size:12px;padding:0 4px 0 23px}
+#size svg{left:6px}
+#mode button{padding:0 9px}
 }
 @media(max-height:550px){#drawing{display:none}#mode{bottom:5px}#welcome{top:48%}}
 #targetRow{margin:0 1px 9px;color:#b9bec5;font-size:13px}
@@ -140,7 +148,7 @@ aside{position:absolute;right:0;width:min(292px,86vw);top:52px;bottom:31px;z-ind
 #sample{position:relative;width:min(192px,55%,34vh);margin:auto}
 #sample img{display:block;width:100%;filter:drop-shadow(0 10px 18px #10111466)}
 #sample button{position:absolute;top:0;right:-29px;border:1px solid #ffffff26;pointer-events:auto}
-@media(max-height:870px){
+@media(max-height:920px){
 body:has(#targetRow:not([hidden])) .swatches button{gap:4px;padding-block:4px;min-height:54px}
 body:has(#targetRow:not([hidden])) .swatches img{width:34px}
 }

@@ -9,7 +9,7 @@ try{
   if(process.env.APP_URL) await page.route('**/*',route=>{
     const req=route.request(),u=new URL(req.url())
     if(u.origin===new URL(url).origin && req.method()==='GET'&&!u.search&&
-      (u.pathname==='/'||u.pathname==='/mark.svg'||/^\/assets\/[A-Za-z0-9_-]+\.(css|js)$/.test(u.pathname)))return route.continue()
+      (u.pathname==='/'||u.pathname==='/mark.svg'||/^\/assets\/[A-Za-z0-9_-]+\.(css|js|wasm)$/.test(u.pathname)))return route.continue()
     errors.push('Unexpected request blocked')
     return route.abort()
   })

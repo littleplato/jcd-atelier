@@ -1,4 +1,4 @@
-import {createElement,FolderOpen,Undo2,Redo2,Box,PanelRight,Download,ChevronDown,Image,Blend,
+import {createElement,Ruler,FolderOpen,Undo2,Redo2,Box,PanelRight,Download,ChevronDown,Image,Blend,
   MousePointer2,Orbit,Hand,ZoomIn,Scan,RotateCcw,Grid3X3,Play,CircleHelp,LockKeyhole,
   Boxes,Layers,Search,Info,SwatchBook,Sun,ShieldCheck,TriangleAlert,Minus,Plus,X,
   Eye,EyeOff,ChevronRight,Pause} from 'lucide'
@@ -8,7 +8,7 @@ import {scopes,automaticTarget,isGemFinish} from './targets.js'
 import {maxBytes} from './decode.js'
 
 const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)]
-const icons={FolderOpen,Undo2,Redo2,Box,PanelRight,Download,ChevronDown,Image,Blend,MousePointer2,
+const icons={Ruler,FolderOpen,Undo2,Redo2,Box,PanelRight,Download,ChevronDown,Image,Blend,MousePointer2,
   Orbit,Hand,ZoomIn,Scan,RotateCcw,Grid3X3,Play,CircleHelp,LockKeyhole,Boxes,Layers,Search,
   Info,SwatchBook,Sun,ShieldCheck,TriangleAlert,Minus,Plus,X,Eye,EyeOff,ChevronRight,Pause}
 for(const i of $$('i[data-icon]')) i.replaceWith(createElement(icons[i.dataset.icon]))
@@ -66,22 +66,42 @@ let doc,items=[],selected=new Set(),expanded=new Set(),history=[],future=[],mode
 let worker,request=0,spin=false,automatic=false
 const fmt=n=>n.toLocaleString('en-US')
 function report(){
-  const {ignored,groups,controls,surfaces,onyx,ranges}=doc
+  const {ignored,groups,controls,onyx,ranges}=doc
   const lines=[
-    'This is an approximate surface preview. Uniform splines, end conditions, millimetres and Z-up orientation are inferred. Trimming, Boolean cuts and operation history are not evaluated. Overlaps and open edges may remain.',
+    'This is an approximate preview. Splines, end conditions, millimetres and Z-up orientation are inferred. Complete solid groups use inferred unions, intersections and cuts with planar end caps. Other trims, overlaps and open edges may remain.',
     onyx?'The starting view matches the earlier onyx preview. Onyx is inferred from the file identity. Gold comes from the source labels.':
     'Finishes are inferred from source labels. CAD colours are approximate. Group and layer fields are experimental. Grids use recorded coordinates without applying nested transforms.',
     'Designs are split at gaps along X. Initial views hide likely cutters, repeated control grids and auxiliary geometry. Choose All source grids to inspect every recovered surface, including overlapping copies.'
   ]
+  if(doc.collection)lines.push('Design labels and starting colours follow the supplied sheets. The loose pin extends beyond the setting and starts hidden. Show it in Components to see its full source length. Dimensions come from the file. The carat labels are design names.')
+  if(doc.failed.length)lines.push('Some solid groups could not be evaluated. Their preview uses individual surfaces instead. Check the original CAD before relying on any dimensions.')
   lines.push('Brilliance simulates internal facets on compatible stone grids. Set it to zero for standard shading. PNG captures this effect. GLB keeps the source mesh with a standard physical material.')
   if(ignored[99]) lines.push('Type 99 references, including Diamond labels, are not reconstructed. Repeated layer −1 groups stay at their stored coordinates in All source grids. These may overlap. Dense files use adaptive tessellation.')
   if(ignored[5]) lines.push('Type 5 contours, including possible lettering, are omitted.')
   if(ignored[2]) lines.push('Standalone type 2 curves are omitted.')
-  const rows=[['Design positions',ranges.length],['Surface grids',fmt(surfaces.length)],['Control points',fmt(controls)],['Source groups',fmt(groups.length)],['Triangles',fmt(doc.triangles)],['Visible now',fmt(items.filter(s=>s.visible).length)]]
+  const rows=[['Design positions',ranges.length],['Surface grids',fmt(doc.gridCount)],['Control points',fmt(controls)],['Source groups',fmt(groups.length)],['Evaluated solids',fmt(doc.solids.length)],['Failed solids',fmt(doc.failed.length)],['Source triangles',fmt(doc.triangles)],['Visible now',fmt(items.filter(s=>s.visible).length)]]
   for(const [t,n] of Object.entries(ignored))rows.push(['Skipped type '+t,fmt(n)])
   modal('Import report',lines,rows)
 }
 $('#info').onclick=$('#filename').onclick=$('#report').onclick=report
+$('#size').onclick=()=>{
+  const rows=[]
+  function add(name,arr){
+    if(arr.length)rows.push([name,app.dimensions(arr).map(x=>x.toFixed(2)).join(' × ')+' mm'])
+  }
+  add('Visible',items.filter(s=>s.visible))
+  add('Selection',active())
+  for(const name of ['Bezel','Centre stone','Ring band','Stud post']){
+    const arr=items.filter(s=>s.role===name)
+    if(arr.length&&arr.every(s=>s.layout===arr[0].layout))add(name,arr)
+  }
+  const band=items.find(s=>s.section)
+  if(band)rows.push(['Band at base · width × thickness',band.section.map(x=>x.toFixed(2)).join(' × ')+' mm'])
+  modal('Model dimensions',[
+    'Width × length × depth in the original CAD axes (X, Y, Z). In Top view, length runs from bottom to top. Front and side views show depth vertically.',
+    'These are approximate outer bounds of the decoded meshes. They may differ from nominal sizes. Check in native CAD before manufacturing.'
+  ],rows)
+}
 function iconButton(icon,title,fn) {
   const b=el('button');b.title=title;b.setAttribute('aria-label',title)
   b.append(createElement(icon));b.onclick=fn
@@ -178,6 +198,7 @@ function select(arr,add=false,reveal=false){
 function keyOf(s){
   if(doc.onyx && s.role.startsWith('Band')) return 'Ring band'
   if(doc.onyx)return s.role+' #'+(s.id+1)
+  if(s.role)return s.role
   return (s.source||'Unnamed')+' · L'+s.layer+(s.auxiliary?' · Aux':'')
 }
 function drawList(){
@@ -204,7 +225,7 @@ function drawList(){
     const b=el('button')
     const label=group?name:s.role||((s.source||'Surface')+' #'+(s.id+1))
     b.title=group?'Select '+arr.length+' surfaces · '+label:
-      [label,s.source,'Layer '+s.layer,s.u+' × '+s.v+' controls','0x'+s.offset.toString(16),s.duplicate?'Repeated grid':s.operand?'Possible cutter':''].filter(Boolean).join(' · ')
+      [label,s.source,'Layer '+s.layer,s.inputs?s.inputs.length+' input grids':s.u+' × '+s.v+' controls','0x'+s.offset.toString(16),s.duplicate?'Repeated grid':s.operand?'Possible cutter':''].filter(Boolean).join(' · ')
     const finish=arr.every(x=>x.finish===s.finish)?s.finish:'Mixed'
     b.append(chip(finish),el('span',label),el('small',group?fmt(arr.length):finish))
     b.setAttribute('aria-pressed',checked)
@@ -278,9 +299,12 @@ $('#search').oninput=drawList
 $('#all').onclick=()=>select(items.filter(s=>s.visible))
 $('#isolate').onclick=()=>{change(items,'visible',s=>selected.has(s.id));app.fit()}
 $('#restore').onclick=()=>{change(items,'visible',s=>s.start);setAngle('Perspective')}
-function layout(value){
+function layout(value,angle){
   const all=value==='source',together=value==='together'
-  items=doc.surfaces.filter(s=>all||(!s.auxiliary&&(together||s.layout===Number(value))))
+  $('#parts').hidden=!doc.collection||all
+  const part=$('#parts').hidden?'all':$('#part').value
+  items=doc.surfaces.filter(s=>all?!s.inputs:!s.auxiliary&&!s.consumed&&(together||s.layout===Number(value))&&
+    (part==='all'||(part==='base')===!!s.attachment))
   if(!items.length)items=doc.surfaces
   const hasPreview=items.some(s=>s.preview)
   for(const s of doc.surfaces)s.visible=false
@@ -295,13 +319,19 @@ function layout(value){
     for(const s of band.length?band:choices['All visible'])selected.add(s.id)
   }
   refresh()
-  setAngle(together||all&&doc.ranges.length>2?'Front':'Perspective')
+  setAngle(angle||(together||all&&doc.ranges.length>2?'Front':'Perspective'))
 }
-$('#layout').onchange=e=>layout(e.target.value)
+$('#layout').onchange=e=>layout(e.target.value,doc.collection&&/^\d+$/.test(e.target.value)?$('#angle').value:null)
+$('#part').onchange=()=>layout($('#layout').value,$('#angle').value)
 function opened(result,name){
   // Discard the previous scene's IDs before setMode can touch new meshes.
   items=[];selected.clear();expanded.clear()
   filename=name;doc=result
+  doc.gridCount=doc.surfaces.length
+  doc.surfaces.push(...doc.solids)
+  $('#size').hidden=false
+  $('#part').value='all'
+  $('#part').options[2].textContent=doc.collection==='Ring'?'Band only':'Post only'
   for(const s of doc.surfaces)s.finish=s.initial=defaultFinish(s,doc.onyx)
   app.load(doc)
   $('#welcome').hidden=true
@@ -312,12 +342,12 @@ function opened(result,name){
   $('#empty').hidden=$('#search').hidden=true
   const menu=$('#layout')
   menu.replaceChildren()
-  doc.ranges.forEach((range,i)=>menu.add(new Option(doc.onyx?['Ring','Detached setting'][i]:'Design '+(i+1)+' / '+doc.ranges.length,i)))
+  doc.ranges.forEach((range,i)=>menu.add(new Option(range.label||(doc.onyx?['Ring','Detached setting'][i]:'Design '+(i+1)+' / '+doc.ranges.length),i)))
   if(doc.ranges.length>1)menu.add(new Option('All designs','together'))
   menu.add(new Option('All source grids','source'))
   setSpin(false);setTool('select');setMode('shaded');layout('0')
   if(mobile.matches)collapse(true)
-  toast(fmt(doc.surfaces.length)+' grids recovered · See import report for limitations')
+  toast(fmt(doc.gridCount)+' grids recovered · '+(doc.solids.length?doc.solids.length+' solids evaluated':'See import report for limitations'))
 }
 async function load(file){
   if(!file)return
@@ -325,7 +355,7 @@ async function load(file){
   worker?.terminate()
   if(!/\.jcd$/i.test(file.name))return toast('Choose a JewelCAD file with the .jcd extension.')
   if(file.size>maxBytes)return toast('This viewer supports files up to 48 MB.')
-  toast('Reading '+file.name+'…',true)
+  toast('Reading geometry and evaluating cuts…',true)
   try {
     const buffer=await file.arrayBuffer()
     if(ticket!==request)return

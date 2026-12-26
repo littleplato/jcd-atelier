@@ -13,6 +13,7 @@ export const finishes = {
   Topaz:['#20bcde',.12,.1,1.62]
 }
 export function defaultFinish(s,onyx) {
+  if(s.presentation)return s.presentation
   if(onyx && s.source.startsWith('M_YELLOW')) return 'Onyx'
   const label=s.source.toLowerCase()
   if(label.includes('diamond')) return 'Diamond'
@@ -76,11 +77,13 @@ export function studio(host,onChange) {
   const canvas=renderer.domElement
   renderer.toneMapping=T.ACESFilmicToneMapping
   renderer.toneMappingExposure=1.04
-  const scene=new T.Scene(), camera=new T.PerspectiveCamera(32,1,.01,10000)
+  const scene=new T.Scene(), perspective=new T.PerspectiveCamera(32,1,.01,10000)
+  const parallel=new T.OrthographicCamera(-1,1,1,-1,.01,10000)
+  let camera=perspective
   const tent=environment(renderer)
   scene.environment=tent.metal
   const gemstones=opticsStudio(tent.gem)
-  const preview=gemPreview(renderer,scene,camera,gemstones)
+  const preview=gemPreview(renderer,scene,gemstones)
   scene.environmentRotation.y=.5
   const materials=new Map()
   function material(name,label=''){
@@ -166,9 +169,9 @@ export function studio(host,onChange) {
     const stones=list.filter(m=>m.visible && m.material.isShaderMaterial)
     const fast=stones.length>0 && detail!=='high'
     displayRatio(fast)
-    if(fast)preview(stones)
+    if(fast)preview(stones,camera)
     else renderer.render(scene,camera)
-    onChange(camera, Math.round(100*home/camera.position.distanceTo(controls.target)))
+    onChange(camera, Math.round(100*(camera===parallel?camera.zoom:home/camera.position.distanceTo(controls.target))))
     if(controls.autoRotate) refresh()
     lastTime=frame?time:0
     // Let sustained input, damping and auto-rotate finish before refining.
@@ -186,7 +189,12 @@ export function studio(host,onChange) {
     if(!w||!h) return
     const adjust=fitted && Math.abs(camera.aspect-w/h)>.001
     renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
-    renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()
+    renderer.setSize(w,h,false);camera.aspect=w/h
+    if(camera===parallel){
+      camera.right=camera.top*camera.aspect
+      camera.left=-camera.right
+    }
+    camera.updateProjectionMatrix()
     if(adjust)fit()
     refresh()
   }
@@ -201,10 +209,13 @@ export function studio(host,onChange) {
       const g=new T.BufferGeometry()
       g.setAttribute('position',new T.BufferAttribute(s.position,3))
       g.setIndex(new T.BufferAttribute(s.index,1))
-      g.computeVertexNormals(); g.computeBoundingBox()
+      if(s.normal)g.setAttribute('normal',new T.BufferAttribute(s.normal,3))
+      else g.computeVertexNormals()
+      g.computeBoundingBox()
       const m=new T.Mesh(g,material(s.finish,s.source))
       m.name=s.role||s.source+' · '+(s.id+1)
-      m.userData={id:s.id,stone:isStone(s),sourceOffset:s.offset,sourceMaterial:s.source,layer:s.layer,flags:s.flags,groupOffsets:s.parents,grid:[s.u,s.v],closure:[s.cu,s.cv]}
+      const source=s.inputs?{operandOffsets:s.inputs.map(i=>doc.surfaces[i].offset)}:{grid:[s.u,s.v],closure:[s.cu,s.cv]}
+      m.userData={id:s.id,stone:isStone(s),sourceOffset:s.offset,sourceMaterial:s.source,layer:s.layer,flags:s.flags,groupOffsets:s.parents,...source}
       m.visible=false
       model.add(m)
       return m
@@ -233,11 +244,21 @@ export function studio(host,onChange) {
     }
     controls.autoRotate=false
   }
-  const directions={Perspective:[.7,.58,1], Front:[0,0,1], Right:[1,0,0], Top:[0,1,.00001],Bottom:[0,-1,.00001],Back:[0,0,-1],Left:[-1,0,0]}
+  const directions={Perspective:[.7,.58,1], Front:[0,0,1], Right:[1,0,0], Top:[0,1,.00001],Bottom:[0,-1,-.00001],Back:[0,0,-1],Left:[-1,0,0]}
   function fit(view,ids) {
     const box=new T.Box3()
     for(const obj of list) if(obj.visible && (!ids||ids.has(obj.userData.id))) box.union(obj.geometry.boundingBox)
     if(box.isEmpty())return
+    if(view){
+      const aspect=camera.aspect
+      camera=view==='Perspective'?perspective:parallel
+      camera.aspect=aspect
+      controls.object=camera
+      // Flush any remaining orbit inertia before snapping to an axis.
+      controls.enableDamping=false
+      controls.update()
+      controls.enableDamping=true
+    }
     const dir=view?new T.Vector3(...directions[view]):camera.position.clone().sub(controls.target)
     // Raise the initial view enough to see the stone over the setting.
     if(view==='Perspective'&&list.some(obj=>obj.visible&&obj.userData.stone))dir.y=1.35
@@ -247,7 +268,7 @@ export function studio(host,onChange) {
     box.getCenter(controls.target)
     const right=new T.Vector3().crossVectors(camera.up,dir).normalize()
     const up=new T.Vector3().crossVectors(dir,right)
-    const cot=1/Math.tan(T.MathUtils.degToRad(camera.fov/2))
+    const cot=1/Math.tan(T.MathUtils.degToRad(perspective.fov/2))
     const pt=new T.Vector3()
     home=.001
     for(const obj of list) {
@@ -256,10 +277,19 @@ export function studio(host,onChange) {
       for(let i=0;i<position.count;i++){
         pt.fromBufferAttribute(position,i).sub(controls.target)
         const bound=Math.max(Math.abs(pt.dot(right))/camera.aspect,Math.abs(pt.dot(up)))
-        home=Math.max(home,pt.dot(dir)+cot*bound*1.38)
+        home=Math.max(home,(camera===parallel?0:pt.dot(dir))+cot*bound*1.38)
       }
     }
     fitted=!ids
+    if(camera===parallel){
+      camera.zoom=1
+      camera.top=home/cot
+      camera.bottom=-camera.top
+      camera.right=camera.top*camera.aspect
+      camera.left=-camera.right
+      home=Math.max(home,box.getSize(pt).length())
+      controls.minZoom=1/35; controls.maxZoom=80
+    }
     camera.near=home*.003;camera.far=home*200;camera.updateProjectionMatrix()
     controls.minDistance=home*.012;controls.maxDistance=home*35
     camera.position.copy(controls.target).addScaledVector(dir,home)
@@ -287,6 +317,11 @@ export function studio(host,onChange) {
   }
   function zoom(factor) {
     fitted=false
+    if(camera===parallel){
+      camera.zoom=T.MathUtils.clamp(camera.zoom/factor,controls.minZoom,controls.maxZoom)
+      camera.updateProjectionMatrix()
+      controls.update(); refresh();return
+    }
     const v=camera.position.sub(controls.target).multiplyScalar(factor)
     camera.position.copy(v.add(controls.target)); controls.update();refresh()
   }
@@ -294,7 +329,7 @@ export function studio(host,onChange) {
 
     const group=new T.Group()
     group.scale.setScalar(.001)
-    group.userData={conversion:'Inferred spline preview. No Boolean evaluation or trimming.',ignored:doc.ignored,sourceGroups:doc.groups}
+    group.userData={conversion:'Approximate spline preview. Group cuts are inferred where operand offsets are present.',ignored:doc.ignored,sourceGroups:doc.groups}
     for(const s of surfaces) if(s.visible) {
       const m=list[s.id].clone()
       m.material=material(s.finish,s.source).clone()
@@ -319,6 +354,12 @@ export function studio(host,onChange) {
     return new Promise(resolve=>out.toBlob(resolve))
   }
   return {swatches,highlight,load,fit,update,pick,setTool,zoom,glb,png,canvas,
+    dimensions:surfaces=>{
+      const box=new T.Box3()
+      for(const s of surfaces)box.union(list[s.id].geometry.boundingBox)
+      const {x,y,z}=box.getSize(new T.Vector3())
+      return [x,z,y]
+    },
     setGemDetail(value){detail=value;refresh()},
     lights:(angle,exposure,brilliance)=>{
       scene.environmentRotation.y=angle*Math.PI/180
